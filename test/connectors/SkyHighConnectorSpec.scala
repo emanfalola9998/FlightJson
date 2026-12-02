@@ -15,15 +15,14 @@ import java.net.ConnectException
 import java.util.concurrent.TimeoutException
 import scala.concurrent.{ExecutionContext, Future}
 import scala.concurrent.duration.Duration
-import scala.util.control.NonFatal
 
 class SkyHighConnectorSpec extends AnyWordSpec with Matchers with MockitoSugar with ScalaFutures{
 
   // mocks and values needed for setup
-  implicit val ec = ExecutionContext.global
-  val ws = mock[WSClient]
-  val request = mock[WSRequest]
-  val response = mock[WSResponse]
+  implicit val ec: ExecutionContext = ExecutionContext.global
+  val ws: WSClient = mock[WSClient]
+  val request: WSRequest = mock[WSRequest]
+  val response: WSResponse = mock[WSResponse]
   val config: Configuration = Configuration.from(Map("skyHigh.baseUrl" -> "localhost:4001"))
 
 // default data
@@ -42,18 +41,23 @@ class SkyHighConnectorSpec extends AnyWordSpec with Matchers with MockitoSugar w
     when(ws.url(any())).thenReturn(request)
     when(request.withQueryStringParameters(any())).thenReturn(request)
     when(request.withRequestTimeout(any[Duration])).thenReturn(request)
-    if (call){
-      when(request.get()).thenReturn(Future.successful(response))
+
+    if (call) {
       when(response.status).thenReturn(statusCode)
       when(response.json).thenReturn(Json.toJson(skyHighResponse))
+      when(request.get()).thenReturn(Future.successful(response))
+    } else {
+      error match {
+        case e if e.contains("timeout") =>
+          when(request.get()).thenReturn(Future.failed(new TimeoutException(e)))
+        case e if e.contains("connection") =>
+          when(request.get()).thenReturn(Future.failed(new ConnectException(e)))
+        case e if e.contains("NonFatal") =>
+          when(request.get()).thenReturn(Future.failed(new RuntimeException(e)))
+        case other =>
+          throw new IllegalArgumentException(s"Unhandled error stub: $other")
+      }
     }
-    else {
-      case error: String if error.contains("timeout") => when(request.get()).thenReturn(Future.failed(new TimeoutException))
-      case error: String if error.contains("connection") => when(request.get()).thenReturn(Future.failed(new ConnectException()))
-      case error: String  if error.contains("NonFatal") => when(request.get()).thenReturn(Future.failed(RuntimeException))
-      case other =>  throw new IllegalArgumentException(s"Unhandled error stub: $other")
-    }
-
   }
 
   "skyHighConnector" should {
@@ -94,7 +98,7 @@ class SkyHighConnectorSpec extends AnyWordSpec with Matchers with MockitoSugar w
 
       val result = skyHighConnector.search(origin, destination, date).futureValue
 
-      result shouldBe Left("SkyHigh call failed")
+      result shouldBe Left("SkyHigh call failed NonFatal")
     }
   }
 }

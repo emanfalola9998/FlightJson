@@ -29,7 +29,7 @@ class SearchService @Inject()(
       .map(blueJetResponse => BlueJetMapper.toOffer(blueJetResponse))))
   }
 
-  def offers(origin: String, destination: String, date: String) = {
+  def offers(origin: String, destination: String, date: String): Future[SearchResult] = {
 
     val blueJetOffers = blueJetToOffer(origin, destination, date)
     val skyHighOffers = skyHighToOffer(origin, destination, date)
@@ -39,13 +39,12 @@ class SearchService @Inject()(
       skyHigh <- skyHighOffers
     } yield {
 
-      val partitionedBlueJetOffers =  SearchService.collect("BlueJet", blueJet)
-      val partitionedSkyHighOffers = SearchService.collect("SkyHigh", skyHigh)
+      val (blueJetOffers, blueJetWarnings) = SearchService.collect("BlueJet", blueJet)
+      val (skyHighOffers, skyHighWarnings) = SearchService.collect("SkyHigh", skyHigh)
 
-      val SkyHighOfferResults = SearchResult(partitionedSkyHighOffers._1, partitionedSkyHighOffers._2)
-      val blueJetOffersResults = SearchResult(partitionedBlueJetOffers._1, partitionedBlueJetOffers._2)
+      val combinedSearchResults = SearchResult(skyHighOffers ++ blueJetOffers, skyHighWarnings ++ blueJetWarnings)
 
-      (SkyHighOfferResults, blueJetOffersResults)
+      combinedSearchResults
     }
   }
 

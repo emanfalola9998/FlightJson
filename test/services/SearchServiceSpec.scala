@@ -2,7 +2,7 @@ package services
 
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
-import models.{BlueJetResponse, Data, Flight, Money, Offer, Price, RouteFlight, SkyHighResponse}
+import models.{AllAirlinesUnavailable, BlueJetResponse, Data, Flight, Money, Offer, Price, RouteFlight, SearchResult, SkyHighResponse}
 import connectors.{BlueJetConnector, SkyHighConnector}
 import org.mockito.ArgumentMatchers.any
 import org.scalatest.concurrent.ScalaFutures
@@ -33,26 +33,20 @@ class SearchServiceSpec extends AnyWordSpec with Matchers with ScalaFutures with
   // service (being tested)
   val searchService = new SearchService(mockSkyHigh, mockBlueJet)
 
-  // Offers
-  val skyOfferHappyPath = Offer(
-    airline = "SkyHigh",
-    flightNumber = "XD432",
-    origin = "LGW",
-    destination = "BCN",
-    departsAt = Instant.parse("2026-11-03T16:30:00Z"),
-    arrivesAt = Instant.parse("2026-11-03T17:45:00Z"),
-    price = Money(BigDecimal("173.79"), "GBP"),
-    seatsAvailable = Some(6)
-  )
+  // Offer Models
+  val skyHighOffer = Offer("SkyHigh", "SH176", origin, destination, Instant.parse(s"${date}T16:30:00Z"), Instant.parse(s"${date}T17:45:00Z"), Money(BigDecimal("173.79"), "GBP"), Some(6))
+  val blueJetOffer = Offer("BlueJet", "BJ276", origin, destination, Instant.parse(s"${date}T12:30:00Z"), Instant.parse(s"${date}T14:30:00Z"), Money(BigDecimal("165.46"), "GBP"), Some(7))
 
 
-  val resultHappyPath: Either[String, List[Either[String, Offer]]] = Right(
-    List(
-      Right(
-        skyOfferHappyPath
+  // paths
+  val resultHappyPath: Either[String, List[Either[String, Offer]]] =
+    Right(
+      List(
+        Right(
+          skyHighOffer
+        )
       )
     )
-  )
 
   val resultUnhappyPath: Either[String, List[Either[String, Offer]]] = Right(
     List(
@@ -66,10 +60,6 @@ class SearchServiceSpec extends AnyWordSpec with Matchers with ScalaFutures with
     "SkyHigh is unreachable" // error obtained from the connector that is then overriden in the collect method
   )
 
-  // Offer Models
-  val skyHighOffer = Offer("SkyHigh", "SH176", origin, destination, Instant.parse(s"${date}T16:30:00Z"), Instant.parse(s"${date}T17:45:00Z"), Money(BigDecimal("173.79"), "GBP"), Some(6))
-  val blueJetOffer = Offer("BlueJet", "BJ276", origin, destination, Instant.parse(s"${date}T12:30:00Z"), Instant.parse(s"${date}T14:30:00Z"), Money(BigDecimal("165.46"), "GBP"), Some(7))
-
 
   "SearchService.collect" should {
     "take airline and the result from the connector and return successful Flights and warnings" in {
@@ -77,7 +67,7 @@ class SearchServiceSpec extends AnyWordSpec with Matchers with ScalaFutures with
 
       val successfulFlights =
         List(
-          skyOfferHappyPath
+          skyHighOffer
         )
 
       val warnings = List.empty[String]
@@ -104,11 +94,11 @@ class SearchServiceSpec extends AnyWordSpec with Matchers with ScalaFutures with
       val mangledMessage = "Failed to parse abc to BigDecimal for flight SH999"
 
       val input: Either[String, List[Either[String, Offer]]] =
-        Right(List(Right(skyOfferHappyPath), Left(mangledMessage)))
+        Right(List(Right(skyHighOffer), Left(mangledMessage)))
 
       val (offers, warnings) = SearchService.collect("SkyHigh", input)
 
-      offers shouldBe List(skyOfferHappyPath)
+      offers shouldBe List(skyHighOffer)
       warnings shouldBe List(mangledMessage)
 
     }
@@ -120,6 +110,38 @@ class SearchServiceSpec extends AnyWordSpec with Matchers with ScalaFutures with
 
       offers shouldBe List.empty[Offer]
       warnings shouldBe List.empty[String]
+    }
+
+  }
+
+  "SearchService.filterAndSort" should {
+
+    "remove offer that has Some(0) seats" in {
+
+      val soldOut = blueJetOffer.copy(seatsAvailable = Some(0))
+
+      val result = SearchService.filterAndSort(List(soldOut, skyHighOffer))
+
+      result shouldBe List(skyHighOffer)
+    }
+
+    "sort offers by prices from cheapest to expensive" in {
+
+      val expensiveOffer = blueJetOffer.copy(price = Money(1000, "GBP"))
+
+      val cheapOffer = skyHighOffer.copy(price = Money(10, "GBP"), flightNumber = "VB45G")
+
+      val result = SearchService.filterAndSort(List(expensiveOffer, skyHighOffer, cheapOffer))
+
+      result shouldBe List(cheapOffer,skyHighOffer,expensiveOffer)
+    }
+
+    "accept None values for seats available" in {
+      val noneSeats = blueJetOffer.copy(seatsAvailable = None)
+
+      val result = SearchService.filterAndSort(List(noneSeats, skyHighOffer, blueJetOffer))
+
+      result shouldBe List(noneSeats, blueJetOffer, skyHighOffer)
     }
 
   }
@@ -143,6 +165,42 @@ class SearchServiceSpec extends AnyWordSpec with Matchers with ScalaFutures with
       val result = searchService.blueJetToOffer(origin, destination, date).futureValue
 
       result shouldBe Right(List(Right(blueJetOffer)))
+    }
+
+    "return Unavailable when both airlines fail to respond" in {
+      when(mockBlueJet.search(any(), any(), any()))
+        .thenReturn(Future.successful(Left("airline is unreachable")))
+
+      when(mockSkyHigh.search(any(), any(), any()))
+        .thenReturn(Future.successful(Left("airline is unreachable")))
+
+      val result = searchService.offers(origin, destination, date).futureValue
+
+      result shouldBe Left(AllAirlinesUnavailable)
+    }
+
+    "return SkyHigh offers and BlueJet warnings" in {
+      when(mockBlueJet.search(any(), any(), any()))
+        .thenReturn(Future.successful(Left("airline is unreachable")))
+
+      when(mockSkyHigh.search(any(), any(), any()))
+        .thenReturn(Future.successful(Right(skyHighResponse)))
+
+      val result = searchService.offers(origin, destination, date).futureValue
+
+      result shouldBe Right(SearchResult(List(skyHighOffer), List("BlueJet is unavailable")))
+    }
+
+    "return offers for both SkyHigh and BlueJet with no warnings" in {
+      when(mockBlueJet.search(any(), any(), any()))
+        .thenReturn(Future.successful(Right(List(blueJetResponse))))
+
+      when(mockSkyHigh.search(any(), any(), any()))
+        .thenReturn(Future.successful(Right(skyHighResponse)))
+
+      val result = searchService.offers(origin, destination, date).futureValue
+
+      result shouldBe Right(SearchResult(List(blueJetOffer) ++ List(skyHighOffer), List.empty[String]))
     }
 
   }

@@ -85,7 +85,7 @@ class SkyHighConnectorSpec extends AnyWordSpec with Matchers with MockitoSugar w
       result shouldBe Left("SkyHigh timeout after 2s")
     }
 
-    "return Connection Exception when call fails to return a response in two seconds" in {
+    "return SkyHigh is unreachable when call to SkyHigh can't be reached" in {
       mockConnection(500, call = false, "connection")
 
       val result = skyHighConnector.search(origin, destination, date).futureValue
@@ -93,7 +93,7 @@ class SkyHighConnectorSpec extends AnyWordSpec with Matchers with MockitoSugar w
       result shouldBe Left("SkyHigh is unreachable")
     }
 
-    "return NonFatal Exception when call fails to return a response in two seconds" in {
+    "return SkyHigh call failed with NonFatal Exception for all other failures" in {
       mockConnection(500, call = false, "NonFatal")
 
       val result = skyHighConnector.search(origin, destination, date).futureValue

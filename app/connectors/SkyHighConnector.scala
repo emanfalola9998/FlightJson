@@ -1,7 +1,7 @@
 package connectors
 
 import models.SkyHighResponse
-import play.api.Configuration
+import play.api.{Configuration, Logger}
 import play.api.libs.ws.WSClient
 
 import java.net.ConnectException
@@ -15,6 +15,7 @@ import scala.util.control.NonFatal
 class SkyHighConnector @Inject()(ws: WSClient, config: Configuration)(implicit ec: ExecutionContext) {
 
   private val baseUrl = config.get[String]("skyHigh.baseUrl")
+  private val logger = Logger(this.getClass)
 
   def search(origin: String, destination: String, date: String): Future[Either[String, SkyHighResponse]] = {
 
@@ -36,7 +37,9 @@ class SkyHighConnector @Inject()(ws: WSClient, config: Configuration)(implicit e
       .recover {
         case _: TimeoutException => Left("SkyHigh timeout after 2s") // recover: the future failed (timeout) we handle the error
         case _: ConnectException => Left("SkyHigh is unreachable")
-        case NonFatal(e) => Left(s"SkyHigh call failed ${e.getMessage}") // handle all other errors that are nonfatal
+        case NonFatal(e) =>
+          logger.error(s"${e.getMessage}")
+          Left(s"SkyHigh call failed ${e.getMessage}") // handle all other errors that are nonfatal
       }
   }
 

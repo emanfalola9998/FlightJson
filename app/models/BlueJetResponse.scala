@@ -17,6 +17,7 @@ case class BlueJetResponse(
                   )
 
 
+
 object BlueJetResponse {
   implicit val config: JsonConfiguration = JsonConfiguration(SnakeCase)
   implicit val formats: OFormat[BlueJetResponse] = Json.format[BlueJetResponse]

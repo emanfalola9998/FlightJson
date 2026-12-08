@@ -4,10 +4,12 @@ import connectors.SkyHighConnector
 import connectors.BlueJetConnector
 import mappers.SkyHighMapper
 import mappers.BlueJetMapper
-import models.{Flight, Offer, SearchResult}
+import models.{AllAirlinesUnavailable, Flight, Offer, SearchResult}
+import services.SearchService.{filterAndSort, logger}
 
 import javax.inject.Inject
 import scala.concurrent.{ExecutionContext, Future}
+
 
 class SearchService @Inject()(
   skyHighConnector: SkyHighConnector,
@@ -29,22 +31,29 @@ class SearchService @Inject()(
       .map(blueJetResponse => BlueJetMapper.toOffer(blueJetResponse))))
   }
 
-  def offers(origin: String, destination: String, date: String): Future[SearchResult] = {
+  def offers(origin: String, destination: String, date: String): Future[Either[AllAirlinesUnavailable.type, SearchResult]] = {
 
-    val blueJetOffers = blueJetToOffer(origin, destination, date)
-    val skyHighOffers = skyHighToOffer(origin, destination, date)
+    val blueJetOffersFuture = blueJetToOffer(origin, destination, date)
+    val skyHighOffersFuture = skyHighToOffer(origin, destination, date)
 
     for {
-      blueJet <- blueJetOffers
-      skyHigh <- skyHighOffers
+      blueJetOffers <- blueJetOffersFuture
+      skyHighOffers <- skyHighOffersFuture
     } yield {
 
-      val (blueJetOffers, blueJetWarnings) = SearchService.collect("BlueJet", blueJet)
-      val (skyHighOffers, skyHighWarnings) = SearchService.collect("SkyHigh", skyHigh)
+      (blueJetOffers, skyHighOffers) match {
+        case (Left(blueJet), Left(skyHigh))       =>
+          logger.warn(s"$blueJet and $skyHigh are unavailable")
+          Left(AllAirlinesUnavailable)
+        case _ =>
+          val (blueJetSuccessfulOffers, blueJetWarnings) = SearchService.collect("BlueJet", blueJetOffers)
+          val (skyHighSuccessfulOffers, skyHighWarnings) = SearchService.collect("SkyHigh", skyHighOffers)
 
-      val combinedSearchResults = SearchResult(skyHighOffers ++ blueJetOffers, skyHighWarnings ++ blueJetWarnings)
+          val successfulOffers =  filterAndSort(blueJetSuccessfulOffers ++ skyHighSuccessfulOffers)
 
-      combinedSearchResults
+          Right(SearchResult(successfulOffers, skyHighWarnings ++ blueJetWarnings))
+      }
+
     }
   }
 
@@ -59,9 +68,13 @@ object SearchService {
       case Left(error) =>
         logger.warn(s"$airline search failed: $error") // error that occurs upstream
         (List.empty[Offer], List(s"$airline is unavailable")) // error comment we create
-      case Right(perFlight) =>
-        val (warnings, successfullyParsedFlight) = perFlight.partitionMap(identity) // separates the Right and Lefts into two lists
-        (successfullyParsedFlight, warnings)
+      case Right(flightResults) =>
+        val (warnings, successfullyParsedFlights) = flightResults.partitionMap(identity) // separates the Right and Lefts into two lists
+        (successfullyParsedFlights, warnings)
     }
+  }
+
+  private[services] def filterAndSort(offers: List[Offer]): List[Offer] = {
+    offers.filterNot(offer => offer.seatsAvailable.contains(0)).sortBy(offer => offer.price.amount)
   }
 }

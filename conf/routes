@@ -4,7 +4,7 @@
 # ~~~~
 
 # An example controller showing a sample home page
-GET     /                           controllers.HomeController.index()
+GET     /                           controllers.OfferController.get(origin: String, destination: String, date: String)
 
 
 # Map static resources from the /public folder to the /assets URL path

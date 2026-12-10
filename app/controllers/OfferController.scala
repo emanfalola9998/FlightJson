@@ -29,7 +29,7 @@ class OfferController @Inject()(val controllerComponents: ControllerComponents, 
         .recover{
           case NonFatal(error) =>
             logger.error("Flight search failed unexpectedly", error)
-            InternalServerError(Json.obj("error" -> "Something went wrong")) // 500 means our code failed. 502 would blame the airlines and send whoever's debugging the wrong way
+            InternalServerError(Json.obj("error" -> "Something went wrong")) // 500 means our code failed. 502 would blame the airlines and send whoever is debugging the wrong way
         }
     }
   }
